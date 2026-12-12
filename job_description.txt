@@ -1,0 +1,16 @@
+Role: Python Backend Developer
+
+Required Skills:
+Python, FastAPI or Django, SQL, Git, REST APIs
+
+Preferred Skills:
+PostgreSQL, Docker, AWS, Pytest, Redis, CI/CD, Linux
+
+Minimum Experience:
+2+ years of backend or software development experience
+
+Job Description:
+We are hiring a Python Backend Developer to design, build, and maintain
+scalable backend services and REST APIs. Candidates should have strong
+programming skills in Python, hands-on experience with FastAPI or Django,
+solid SQL database knowledge, and proficiency with Git version control.
