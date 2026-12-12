@@ -120,7 +120,7 @@ KNOWN_TECH_SKILLS = [
 # Regex patterns for extracting contact details
 EMAIL_PATTERN = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 PHONE_PATTERN = re.compile(
-    r"(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{2,5}\)?[\s.-]?){1,2}\d{4,5}[\s.-]?\d{3,5}"
+    r"(?:\+\d{1,3}[\s.-]?)?(?:\(?\d{2,5}\)?[\s.-]?){1,3}\d{3,5}[\s.-]?\d{3,5}"
 )
 
 # Regex patterns for normalizing common REST API phrasing

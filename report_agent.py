@@ -1,7 +1,7 @@
 """
 Report Agent Module
 -------------------
-Generates a clear candidate evaluation report in both:
+Generates a clear, consistent candidate evaluation report in both:
   1. Console output (formatted summary table + per-candidate breakdown)
   2. Saved report files under `reports/evaluation_report.md` and
      `reports/evaluation_report.json`
@@ -19,19 +19,27 @@ def _format_list(items: list[str], empty_label: str = "None") -> str:
     return ", ".join(items) if items else empty_label
 
 
+def _format_min_experience(min_years: float | None) -> str:
+    """Display minimum experience only when explicitly defined in job_description.txt."""
+    if min_years is None:
+        return "Not specified"
+    return f"{min_years:.1f} year(s)"
+
+
 def print_console_report(job_desc: dict, ranked_candidates: list[dict]) -> None:
     """Print the ranked candidate evaluation report to the console."""
-    separator = "=" * 88
-    sub_separator = "-" * 88
+    separator = "=" * 92
+    sub_separator = "-" * 92
 
     required_display = ", ".join(" or ".join(g) for g in job_desc["required_skills"]) or "None"
     preferred_display = ", ".join(" or ".join(g) for g in job_desc["preferred_skills"]) or "None"
+    min_exp_display = _format_min_experience(job_desc["min_years_experience"])
 
     print(separator)
     print(f"AI RESUME SCREENING REPORT - ROLE: {job_desc['role'].upper()}")
     print(f"Required Skills : {required_display}")
     print(f"Preferred Skills: {preferred_display}")
-    print(f"Min Experience  : {job_desc['min_years_experience']:.1f} year(s)")
+    print(f"Min Experience  : {min_exp_display}")
     print(f"Total Candidates: {len(ranked_candidates)}")
     print(separator)
 
@@ -40,21 +48,28 @@ def print_console_report(job_desc: dict, ranked_candidates: list[dict]) -> None:
         print(separator)
         return
 
-    # Summary Table
+    # Compute dynamic widths so candidate names and missing_fields are never truncated
+    name_width = max(
+        9,
+        max(len(item["candidate_name"]) for item in ranked_candidates),
+    )
+    missing_width = max(
+        14,
+        max(len(_format_list(item["missing_fields"])) for item in ranked_candidates),
+    )
+
     header = (
-        f"{'Rank':<5} | {'Candidate':<20} | {'Score':<7} | "
-        f"{'Missing Fields':<18} | {'Recommendation'}"
+        f"{'Rank':<5} | {'Candidate':<{name_width}} | {'Score':<7} | "
+        f"{'Missing Fields':<{missing_width}} | {'Recommendation'}"
     )
     print(header)
     print(sub_separator)
 
     for item in ranked_candidates:
         missing_str = _format_list(item["missing_fields"])
-        if len(missing_str) > 18:
-            missing_str = missing_str[:15] + "..."
         print(
-            f"#{item['rank']:<4} | {item['candidate_name'][:20]:<20} | "
-            f"{item['score']:>6.1f}% | {missing_str:<18} | {item['recommendation']}"
+            f"#{item['rank']:<4} | {item['candidate_name']:<{name_width}} | "
+            f"{item['score']:>6.1f}% | {missing_str:<{missing_width}} | {item['recommendation']}"
         )
 
     print(separator)
@@ -66,8 +81,10 @@ def print_console_report(job_desc: dict, ranked_candidates: list[dict]) -> None:
             f"Rank #{item['rank']}: {item['candidate_name']} ({item['file_name']}) "
             f"- Score: {item['score']:.1f}/100"
         )
-        print(f"  Matched Skills : {_format_list(item['matched_skills'])}")
+        print(f"  Matched Req.   : {_format_list(item['matched_required_skills'])}")
         print(f"  Missing Req.   : {_format_list(item['missing_required_skills'])}")
+        print(f"  Matched Pref.  : {_format_list(item['matched_preferred_skills'])}")
+        print(f"  Matched Skills : {_format_list(item['matched_skills'])}")
         print(f"  Missing Fields : {_format_list(item['missing_fields'])}")
         print(f"  Recommendation : {item['recommendation']}")
         print(sub_separator)
@@ -79,16 +96,17 @@ def save_markdown_report(
     """Save the evaluation report as a formatted Markdown document."""
     required_display = ", ".join(" or ".join(g) for g in job_desc["required_skills"]) or "None"
     preferred_display = ", ".join(" or ".join(g) for g in job_desc["preferred_skills"]) or "None"
+    min_exp_display = _format_min_experience(job_desc["min_years_experience"])
     generated_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     lines = [
-        f"# AI Resume Screening Evaluation Report",
+        "# AI Resume Screening Evaluation Report",
         "",
         f"- **Target Role:** {job_desc['role']}",
         f"- **Generated At:** {generated_at}",
         f"- **Required Skills:** {required_display}",
         f"- **Preferred Skills:** {preferred_display}",
-        f"- **Minimum Experience:** {job_desc['min_years_experience']:.1f} year(s)",
+        f"- **Minimum Experience:** {min_exp_display}",
         f"- **Total Candidates Evaluated:** {len(ranked_candidates)}",
         "",
         "## Candidate Ranking Summary",
@@ -115,8 +133,9 @@ def save_markdown_report(
                 f"- **Matched Required Skills:** {_format_list(item['matched_required_skills'])}",
                 f"- **Missing Required Skills:** {_format_list(item['missing_required_skills'])}",
                 f"- **Matched Preferred Skills:** {_format_list(item['matched_preferred_skills'])}",
+                f"- **Matched Skills:** {_format_list(item['matched_skills'])}",
                 f"- **Relevant Experience:** {item['relevant_years_experience']:.1f} year(s)",
-                f"- **Missing Resume Fields:** {_format_list(item['missing_fields'])}",
+                f"- **Missing Fields:** {_format_list(item['missing_fields'])}",
                 f"- **Final Recommendation:** {item['recommendation']}",
                 "",
             ]

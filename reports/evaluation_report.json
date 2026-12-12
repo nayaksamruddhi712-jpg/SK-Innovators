@@ -1,6 +1,6 @@
 {
   "role": "Python Backend Developer",
-  "generated_at": "2026-12-12T10:22:40",
+  "generated_at": "2026-12-12T10:52:24",
   "required_skills": [
     "Python",
     "FastAPI or Django",
@@ -17,14 +17,14 @@
     "CI/CD",
     "Linux"
   ],
-  "min_years_experience": 2.0,
+  "min_years_experience": null,
   "total_candidates": 12,
   "candidates": [
     {
       "candidate_name": "Aarav Sharma",
       "file_name": "aarav_sharma_resume.pdf",
       "email": "aarav.sharma@example.com",
-      "phone": "91-98765-43210",
+      "phone": "+91-98765-43210",
       "score": 100.0,
       "matched_required_skills": [
         "Python",
@@ -68,7 +68,7 @@
       "candidate_name": "Ananya Kulkarni",
       "file_name": "ananya_kulkarni_resume.pdf",
       "email": "ananya.kulkarni@example.com",
-      "phone": "91-99112-77889",
+      "phone": "+91-99112-77889",
       "score": 91.4,
       "matched_required_skills": [
         "Python",
@@ -104,7 +104,7 @@
       "candidate_name": "Priya Nair",
       "file_name": "priya_nair_resume.pdf",
       "email": "priya.nair@example.com",
-      "phone": "91-98201-55432",
+      "phone": "+91-98201-55432",
       "score": 88.6,
       "matched_required_skills": [
         "Python",
@@ -177,7 +177,7 @@
       "candidate_name": "Rohan Deshmukh",
       "file_name": "rohan_deshmukh_resume.pdf",
       "email": "rohan.deshmukh@example.com",
-      "phone": "91-97654-11223",
+      "phone": "+91-97654-11223",
       "score": 59.4,
       "matched_required_skills": [
         "Python",
@@ -245,7 +245,7 @@
       "candidate_name": "Sneha Iyer",
       "file_name": "sneha_iyer_resume.pdf",
       "email": "sneha.iyer@example.com",
-      "phone": "91-98450-67890",
+      "phone": "+91-98450-67890",
       "score": 56.6,
       "matched_required_skills": [
         "Python",
@@ -278,7 +278,7 @@
       "candidate_name": "Kabir Mehta",
       "file_name": "kabir_mehta_resume.pdf",
       "email": "kabir.mehta@example.com",
-      "phone": "91-98111-33445",
+      "phone": "+91-98111-33445",
       "score": 32.0,
       "matched_required_skills": [
         "Python",
@@ -303,8 +303,8 @@
       "candidate_name": "Vikram Patel",
       "file_name": "vikram_patel_resume.pdf",
       "email": "vikram.patel@example.com",
-      "phone": "91-98980-12345",
-      "score": 28.0,
+      "phone": "+91-98980-12345",
+      "score": 30.9,
       "matched_required_skills": [
         "Python",
         "Git"
@@ -328,7 +328,7 @@
       "candidate_name": "Meera Joshi",
       "file_name": "meera_joshi_resume.pdf",
       "email": "meera.joshi@example.com",
-      "phone": "91-97300-88990",
+      "phone": "+91-97300-88990",
       "score": 16.0,
       "matched_required_skills": [
         "Git"
@@ -352,7 +352,7 @@
       "candidate_name": "Pooja Singh",
       "file_name": "pooja_singh_resume.pdf",
       "email": "pooja.singh@example.com",
-      "phone": "91-98333-99001",
+      "phone": "+91-98333-99001",
       "score": 0.0,
       "matched_required_skills": [],
       "missing_required_skills": [
@@ -373,7 +373,7 @@
       "candidate_name": "Ramesh Gupta",
       "file_name": "ramesh_gupta_resume.pdf",
       "email": "ramesh.gupta@example.com",
-      "phone": "91-98222-44556",
+      "phone": "+91-98222-44556",
       "score": 0.0,
       "matched_required_skills": [],
       "missing_required_skills": [

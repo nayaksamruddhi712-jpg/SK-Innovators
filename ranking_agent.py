@@ -12,34 +12,35 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from resume_parser import KNOWN_TECH_SKILLS
+from resume_parser import KNOWN_TECH_SKILLS, split_into_sections
 
 
-# Skill aliases so equivalent terms in resumes satisfy job requirements
-SKILL_ALIASES: dict[str, list[str]] = {
-    "python": ["python"],
-    "fastapi": ["fastapi"],
-    "django": ["django"],
-    "flask": ["flask"],
-    "sql": ["sql", "postgresql", "mysql", "sqlite", "bigquery"],
-    "postgresql": ["postgresql", "postgres"],
-    "mysql": ["mysql"],
-    "git": ["git", "github", "gitlab"],
-    "rest apis": ["rest apis", "rest api", "restful apis", "restful api", "rest services"],
-    "docker": ["docker", "dockerfile", "dockerfiles"],
-    "kubernetes": ["kubernetes", "k8s"],
-    "aws": ["aws", "amazon web services"],
-    "pytest": ["pytest"],
-    "redis": ["redis"],
-    "ci/cd": ["ci/cd", "github actions", "jenkins", "gitlab ci"],
-    "linux": ["linux", "ubuntu", "bash"],
-    "react": ["react", "next.js"],
-    "typescript": ["typescript"],
-    "javascript": ["javascript", "es6+"],
-    "node.js": ["node.js", "nodejs", "express", "express.js"],
-    "java": ["java"],
-    "spring boot": ["spring boot"],
-}
+# Bidirectional alias groups: any spelling in a group matches any other spelling
+# in the same group (whether in job_description.txt or in a candidate resume).
+ALIAS_GROUPS: list[list[str]] = [
+    ["python"],
+    ["fastapi"],
+    ["django"],
+    ["flask"],
+    ["sql", "postgresql", "postgres", "mysql", "sqlite", "bigquery"],
+    ["postgresql", "postgres"],
+    ["mysql"],
+    ["git", "github", "gitlab"],
+    ["rest apis", "rest api", "restful apis", "restful api", "rest services", "rest service"],
+    ["docker", "dockerfile", "dockerfiles"],
+    ["kubernetes", "k8s"],
+    ["aws", "amazon web services"],
+    ["pytest"],
+    ["redis"],
+    ["ci/cd", "ci cd", "github actions", "jenkins", "gitlab ci"],
+    ["linux", "ubuntu", "bash"],
+    ["react", "reactjs", "react.js", "next.js"],
+    ["typescript", "ts"],
+    ["javascript", "js", "es6+"],
+    ["node.js", "nodejs", "node", "express", "express.js"],
+    ["java"],
+    ["spring boot", "springboot"],
+]
 
 # Keywords indicating software / technical work experience
 TECH_EXPERIENCE_KEYWORDS = {
@@ -99,25 +100,54 @@ CORE_ROLE_KEYWORDS = {
 }
 
 
+def _get_aliases_for_skill(target_skill: str) -> list[str]:
+    """
+    Return all recognized aliases for `target_skill` using bidirectional lookup.
+    If `target_skill` is a specific database like 'PostgreSQL', do not broaden
+    it to generic 'SQL'; if `target_skill` is 'SQL', include SQL databases.
+    """
+    key = target_skill.strip().lower()
+    if key == "sql":
+        return ALIAS_GROUPS[4]  # ["sql", "postgresql", "postgres", "mysql", "sqlite", "bigquery"]
+
+    matched_terms: list[str] = [key]
+    for group in ALIAS_GROUPS:
+        # Skip the broad SQL umbrella group unless target is literally "sql"
+        if group[0] == "sql":
+            continue
+        if key in group:
+            for term in group:
+                if term not in matched_terms:
+                    matched_terms.append(term)
+    return matched_terms
+
+
 def _parse_requirement_groups(raw_lines: list[str]) -> list[list[str]]:
     """
     Parse comma/newline-separated skills into requirement groups.
     Supports 'OR' alternatives on a single item, e.g. 'FastAPI or Django' -> ['FastAPI', 'Django'].
+    Deduplicates identical groups while preserving order.
     """
     groups: list[list[str]] = []
+    seen_signatures: set[tuple[str, ...]] = set()
     combined = ", ".join(line.strip() for line in raw_lines if line.strip())
+
     for item in combined.split(","):
         cleaned = item.strip(" .;-")
         if not cleaned:
             continue
-        # Split alternatives like "FastAPI or Django"
+        # Split alternatives like "FastAPI or Django" or "FastAPI / Django"
         alternatives = [
             alt.strip()
-            for alt in re.split(r"\s+\bor\b\s+", cleaned, flags=re.IGNORECASE)
+            for alt in re.split(r"\s+(?:\bor\b|/)\s+", cleaned, flags=re.IGNORECASE)
             if alt.strip()
         ]
         if alternatives:
-            groups.append(alternatives)
+            signature = tuple(sorted(alt.lower() for alt in alternatives))
+            if signature not in seen_signatures:
+                seen_signatures.add(signature)
+                groups.append(alternatives)
+
     return groups
 
 
@@ -125,12 +155,9 @@ def load_job_description(jd_path: str | Path = "job_description.txt") -> dict:
     """
     Read and parse `job_description.txt` freshly so any edits take effect immediately.
 
-    Returns a dictionary with:
-        - role (str)
-        - required_skills (list[list[str]]): Each inner list is an OR-group
-        - preferred_skills (list[list[str]])
-        - min_years_experience (float)
-        - raw_text (str)
+    `min_years_experience` is set ONLY when explicitly specified via a
+    `Minimum Experience:` / `Min Experience:` / `Required Experience:` section.
+    Otherwise it remains `None` (no minimum years requirement enforced).
     """
     path = Path(jd_path)
     if not path.exists():
@@ -165,7 +192,11 @@ def load_job_description(jd_path: str | Path = "job_description.txt") -> dict:
             if after_colon:
                 preferred_lines.append(after_colon)
             current_section = "preferred"
-        elif lower_line.startswith("minimum experience:") or lower_line.startswith("experience:"):
+        elif (
+            lower_line.startswith("minimum experience:")
+            or lower_line.startswith("min experience:")
+            or lower_line.startswith("required experience:")
+        ):
             after_colon = line.split(":", 1)[1].strip()
             if after_colon:
                 experience_lines.append(after_colon)
@@ -192,12 +223,23 @@ def load_job_description(jd_path: str | Path = "job_description.txt") -> dict:
                 detected.append([skill])
         required_skills = detected
 
-    # Extract minimum years of experience (e.g., "2+ years")
-    min_years = 0.0
-    exp_text = " ".join(experience_lines) or raw_text
-    years_match = re.search(r"(\d+(?:\.\d+)?)\s*\+?\s*years?", exp_text, re.IGNORECASE)
-    if years_match:
-        min_years = float(years_match.group(1))
+    # Prevent exact overlap between required and preferred skill groups
+    required_signatures = {
+        tuple(sorted(opt.lower() for opt in group)) for group in required_skills
+    }
+    preferred_skills = [
+        group
+        for group in preferred_skills
+        if tuple(sorted(opt.lower() for opt in group)) not in required_signatures
+    ]
+
+    # Extract minimum years ONLY if explicitly specified in an experience requirement line
+    min_years: float | None = None
+    if experience_lines:
+        exp_text = " ".join(experience_lines)
+        years_match = re.search(r"(\d+(?:\.\d+)?)\s*\+?\s*years?", exp_text, re.IGNORECASE)
+        if years_match:
+            min_years = float(years_match.group(1))
 
     return {
         "role": role,
@@ -208,24 +250,22 @@ def load_job_description(jd_path: str | Path = "job_description.txt") -> dict:
     }
 
 
-def _candidate_has_skill(candidate_skills_lower: set[str], candidate_text_lower: str, target_skill: str) -> bool:
+def _candidate_has_skill(
+    candidate_skills_lower: set[str], candidate_text_lower: str, target_skill: str
+) -> bool:
     """
     Check whether a candidate possesses `target_skill` (or a recognized alias),
     ignoring unrelated non-technical terms.
     """
-    target_key = target_skill.strip().lower()
-    aliases = SKILL_ALIASES.get(target_key, [target_key])
+    aliases = _get_aliases_for_skill(target_skill)
 
     for alias in aliases:
-        # Check extracted skills list first
+        pattern = re.compile(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])")
         for cand_skill in candidate_skills_lower:
-            if alias == cand_skill or re.search(
-                rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])", cand_skill
-            ):
+            if alias == cand_skill or pattern.search(cand_skill):
                 return True
 
-        # Fallback: check raw text with word boundaries for multi-word / canonical skills
-        if re.search(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])", candidate_text_lower):
+        if pattern.search(candidate_text_lower):
             return True
 
     return False
@@ -235,13 +275,14 @@ def _match_skill_groups(
     skill_groups: list[list[str]],
     candidate_skills_lower: set[str],
     candidate_text_lower: str,
-) -> tuple[list[str], list[str]]:
+) -> tuple[list[str], list[str], int]:
     """
     Evaluate a list of skill OR-groups against a candidate's profile.
-    Returns (matched_labels, missing_labels).
+    Returns (matched_labels, missing_labels, satisfied_group_count).
     """
     matched: list[str] = []
     missing: list[str] = []
+    satisfied_count = 0
 
     for group in skill_groups:
         matched_in_group = [
@@ -250,25 +291,23 @@ def _match_skill_groups(
             if _candidate_has_skill(candidate_skills_lower, candidate_text_lower, option)
         ]
         if matched_in_group:
-            # Show the specific skill(s) the candidate matched from the OR-group
+            satisfied_count += 1
             for item in matched_in_group:
                 if item not in matched:
                     matched.append(item)
         else:
             missing.append(" or ".join(group))
 
-    return matched, missing
+    return matched, missing, satisfied_count
 
 
 def _estimate_relevant_experience(resume: dict, job_desc: dict) -> tuple[float, float]:
     """
     Estimate relevant software/role years of experience and role alignment (0.0 to 1.0).
-    Completely ignores irrelevant careers such as Chef or Retail Cashier.
+    Only inspects summary/experience sections (never education) and completely
+    ignores irrelevant careers such as Chef or Retail Cashier.
     """
     experience_text = (resume.get("experience") or "").strip()
-    full_text = (resume.get("text") or "").strip()
-    combined_lower = f"{experience_text}\n{full_text}".lower()
-
     if not experience_text:
         return 0.0, 0.0
 
@@ -282,16 +321,19 @@ def _estimate_relevant_experience(resume: dict, job_desc: dict) -> tuple[float, 
     if not has_tech_exp:
         return 0.0, 0.0
 
-    # Estimate years ONLY from relevant technical experience
+    # Inspect summary + experience sections only (avoid counting degree years in Education)
+    sections = split_into_sections(resume.get("text") or "")
+    summary_text = "\n".join(sections.get("summary", []))
+    relevant_exp_scope = f"{summary_text}\n{experience_text}".lower()
+
     years = 0.0
     explicit_years = [
         float(m.group(1))
-        for m in re.finditer(r"(\d+(?:\.\d+)?)\s*\+?\s*years?", combined_lower)
+        for m in re.finditer(r"(\d+(?:\.\d+)?)\s*\+?\s*years?", relevant_exp_scope)
     ]
     if explicit_years:
         years = max(explicit_years)
     else:
-        # Fallback: compute approximate span from year ranges in experience section
         current_year = datetime.now().year
         range_matches = re.findall(
             r"\b(20\d{2}|19\d{2})\s*[-–]\s*(20\d{2}|19\d{2}|present|current)\b",
@@ -356,9 +398,24 @@ def _determine_recommendation(
     return "Weak Match - Not Recommended"
 
 
+def _compute_weights(total_req: int, total_pref: int) -> tuple[float, float, float]:
+    """
+    Allocate consistent scoring weights totaling 100.0 points across
+    (required_skills, preferred_skills, relevant_experience).
+    """
+    exp_weight = 15.0
+    if total_req > 0 and total_pref > 0:
+        return 65.0, 20.0, exp_weight
+    if total_req > 0:
+        return 85.0, 0.0, exp_weight
+    if total_pref > 0:
+        return 0.0, 85.0, exp_weight
+    return 0.0, 0.0, 100.0
+
+
 def evaluate_candidate(resume: dict, job_desc: dict) -> dict:
     """
-    Score a single parsed resume against the loaded job description.
+    Score a single parsed resume consistently against the loaded job description.
     """
     missing_fields = list(resume.get("missing_fields", []))
 
@@ -388,52 +445,12 @@ def evaluate_candidate(resume: dict, job_desc: dict) -> dict:
     candidate_skills_lower = {s.lower() for s in resume.get("skills", [])}
     candidate_text_lower = (resume.get("text") or "").lower()
 
-    matched_req, missing_req = _match_skill_groups(
+    matched_req, missing_req, satisfied_req_count = _match_skill_groups(
         job_desc["required_skills"], candidate_skills_lower, candidate_text_lower
     )
-    matched_pref, _ = _match_skill_groups(
+    matched_pref, _, satisfied_pref_count = _match_skill_groups(
         job_desc["preferred_skills"], candidate_skills_lower, candidate_text_lower
     )
-
-    total_req = len(job_desc["required_skills"])
-    total_pref = len(job_desc["preferred_skills"])
-
-    req_ratio = (total_req - len(missing_req)) / total_req if total_req > 0 else 0.0
-    pref_ratio = len(matched_pref) / total_pref if total_pref > 0 else 0.0
-
-    # Dynamic weight distribution (65% required, 20% preferred, 15% relevant experience)
-    req_weight = 65.0 if total_pref > 0 else 85.0
-    pref_weight = 20.0 if total_pref > 0 else 0.0
-    exp_weight = 15.0
-
-    req_score = req_ratio * req_weight
-    pref_score = pref_ratio * pref_weight
-
-    relevant_years, alignment = _estimate_relevant_experience(resume, job_desc)
-    min_years = job_desc["min_years_experience"]
-
-    if req_ratio == 0.0 and pref_ratio == 0.0:
-        # Ignore irrelevant background completely (e.g., Chef or Retail Cashier)
-        exp_score = 0.0
-        relevant_years = 0.0
-    else:
-        years_ratio = (
-            min(1.0, relevant_years / min_years) if min_years > 0 else (1.0 if relevant_years > 0 else 0.5)
-        )
-        # Scale experience points by required-skill relevance so unrelated roles don't get inflated
-        raw_exp_score = exp_weight * (0.65 * years_ratio + 0.35 * alignment)
-        exp_score = raw_exp_score * max(req_ratio, 0.25 if pref_ratio > 0 else 0.0)
-
-    total_score = req_score + pref_score + exp_score
-
-    # Apply a small completeness deduction for missing critical contact/education fields
-    critical_missing_count = sum(
-        1 for field in missing_fields if field in {"email", "phone", "education"}
-    )
-    if total_score > 0 and critical_missing_count > 0:
-        total_score = max(0.0, total_score - min(10.0, 5.0 * critical_missing_count))
-
-    total_score = round(min(100.0, total_score), 1)
 
     # Combine matched required + preferred skills without duplicates
     all_matched_skills: list[str] = []
@@ -441,11 +458,67 @@ def evaluate_candidate(resume: dict, job_desc: dict) -> dict:
         if skill not in all_matched_skills:
             all_matched_skills.append(skill)
 
+    # Safety invariant: missing_required_skills must never contradict matched skills
+    matched_lower = {skill.lower() for skill in all_matched_skills}
+    consistent_missing_req: list[str] = []
+    for missing_entry in missing_req:
+        options = [opt.strip().lower() for opt in missing_entry.split(" or ")]
+        if any(opt in matched_lower for opt in options):
+            # Reconcile any unexpected alias overlap into matched_req
+            for opt in missing_entry.split(" or "):
+                opt_clean = opt.strip()
+                if opt_clean.lower() in matched_lower and opt_clean not in matched_req:
+                    matched_req.append(opt_clean)
+            satisfied_req_count += 1
+        else:
+            consistent_missing_req.append(missing_entry)
+    missing_req = consistent_missing_req
+
+    total_req = len(job_desc["required_skills"])
+    total_pref = len(job_desc["preferred_skills"])
+
+    req_ratio = satisfied_req_count / total_req if total_req > 0 else 0.0
+    pref_ratio = satisfied_pref_count / total_pref if total_pref > 0 else 0.0
+
+    req_weight, pref_weight, exp_weight = _compute_weights(total_req, total_pref)
+    req_score = req_ratio * req_weight
+    pref_score = pref_ratio * pref_weight
+
+    relevant_years, alignment = _estimate_relevant_experience(resume, job_desc)
+    min_years = job_desc["min_years_experience"]
+
+    if satisfied_req_count == 0 and satisfied_pref_count == 0:
+        # Ignore irrelevant background completely (e.g., Chef or Retail Cashier)
+        exp_score = 0.0
+        relevant_years = 0.0
+    else:
+        if min_years is not None and min_years > 0:
+            years_ratio = min(1.0, relevant_years / min_years)
+        else:
+            # No minimum years requirement in job_description.txt: do not penalize
+            years_ratio = 1.0 if relevant_years > 0 else 0.0
+
+        # Scale experience points by skill relevance so unrelated tech roles aren't inflated
+        relevance_factor = req_ratio if total_req > 0 else pref_ratio
+        raw_exp_score = exp_weight * (0.65 * years_ratio + 0.35 * alignment)
+        exp_score = raw_exp_score * max(relevance_factor, 0.25 if satisfied_pref_count > 0 else 0.0)
+
+    raw_total = req_score + pref_score + exp_score
+
+    # Consistent completeness deduction for missing critical contact/education fields
+    critical_missing_count = sum(
+        1 for field in missing_fields if field in {"email", "phone", "education"}
+    )
+    if raw_total > 0 and critical_missing_count > 0:
+        raw_total = max(0.0, raw_total - min(10.0, 5.0 * critical_missing_count))
+
+    total_score = round(min(100.0, raw_total), 1)
+
     recommendation = _determine_recommendation(
         status=resume["status"],
         score=total_score,
-        matched_required_count=total_req - len(missing_req),
-        matched_preferred_count=len(matched_pref),
+        matched_required_count=satisfied_req_count,
+        matched_preferred_count=satisfied_pref_count,
         total_required_count=total_req,
         missing_fields=missing_fields,
     )
@@ -476,14 +549,14 @@ def rank_candidates(
     job_desc = load_job_description(jd_path)
     evaluations = [evaluate_candidate(resume, job_desc) for resume in parsed_resumes]
 
-    # Sort best to worst: primary by score desc, secondary by required skills matched desc
+    # Deterministic sort: score desc, matched required count desc, preferred count desc, name asc
     evaluations.sort(
         key=lambda item: (
-            item["score"],
-            len(item["matched_required_skills"]),
-            len(item["matched_preferred_skills"]),
-        ),
-        reverse=True,
+            -item["score"],
+            -len(item["matched_required_skills"]),
+            -len(item["matched_preferred_skills"]),
+            item["candidate_name"].lower(),
+        )
     )
 
     for rank, evaluation in enumerate(evaluations, start=1):
