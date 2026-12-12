@@ -1,7 +1,7 @@
 # AI Resume Screening Evaluation Report
 
 - **Target Role:** Python Backend Developer
-- **Generated At:** 2026-12-12 11:07:22
+- **Generated At:** 2026-12-12 12:08:08
 - **Required Skills:** Python, FastAPI or Django, SQL, Git, REST APIs
 - **Preferred Skills:** PostgreSQL, Docker, AWS, Pytest, Redis, CI/CD, Linux
 - **Minimum Experience:** Not specified

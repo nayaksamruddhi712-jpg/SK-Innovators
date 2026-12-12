@@ -1,6 +1,6 @@
 {
   "role": "Python Backend Developer",
-  "generated_at": "2026-12-12T11:07:22",
+  "generated_at": "2026-12-12T12:08:08",
   "required_skills": [
     "Python",
     "FastAPI or Django",
@@ -390,5 +390,11 @@
       "recommendation": "Not Recommended - Irrelevant Experience",
       "rank": 12
     }
-  ]
+  ],
+  "ai_batch": {
+    "enabled": true,
+    "status": "error",
+    "model": "claude-haiku-5-5",
+    "reason": "Anthropic batch evaluation failed: 401 Invalid bearer token (request_id: req_011ChwNUzRWz4d5mjsFN188R, path: /v1/messages/batches, type: authentication_error)"
+  }
 }

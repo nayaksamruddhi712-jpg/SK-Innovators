@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import tempfile
 from pathlib import Path
 
@@ -22,6 +23,11 @@ import pandas as pd
 import streamlit as st
 
 import main as pipeline_main
+from claude_batch_agent import (
+    DEFAULT_CLAUDE_MODEL,
+    evaluate_resumes_with_claude_batch,
+    is_claude_configured,
+)
 from ranking_agent import rank_candidates
 from report_agent import save_json_report, save_markdown_report
 from resume_parser import parse_resumes
@@ -55,11 +61,14 @@ def _run_screening_for_inputs(
     uploaded_files: list,
     jd_text: str,
     include_local_resumes: bool,
+    enable_claude_batch: bool = False,
+    anthropic_api_key: str | None = None,
+    claude_model: str = DEFAULT_CLAUDE_MODEL,
 ) -> dict:
     """
     Save uploaded PDFs (and optionally copy local resumes) into a temporary
-    workspace, then run the existing resume_parser, ranking_agent, and
-    report_agent modules without modifying disk files.
+    workspace, then run the existing resume_parser, ranking_agent, optional
+    claude_batch_agent, and report_agent modules without modifying disk files.
     """
     with tempfile.TemporaryDirectory() as tmp_dir_str:
         tmp_dir = Path(tmp_dir_str)
@@ -86,17 +95,31 @@ def _run_screening_for_inputs(
         parsed_resumes = parse_resumes(resumes_dir)
         job_desc, ranked_candidates = rank_candidates(parsed_resumes, jd_path)
 
+        batch_metadata = {"enabled": False, "status": "skipped", "reason": "Disabled in UI."}
+        if enable_claude_batch:
+            ranked_candidates, batch_metadata = evaluate_resumes_with_claude_batch(
+                parsed_resumes=parsed_resumes,
+                ranked_candidates=ranked_candidates,
+                job_desc=job_desc,
+                api_key=anthropic_api_key,
+                model=claude_model,
+            )
+
         md_path = save_markdown_report(
             job_desc, ranked_candidates, reports_dir / "evaluation_report.md"
         )
         json_path = save_json_report(
-            job_desc, ranked_candidates, reports_dir / "evaluation_report.json"
+            job_desc,
+            ranked_candidates,
+            reports_dir / "evaluation_report.json",
+            batch_metadata=batch_metadata,
         )
 
         return {
             "job_desc": job_desc,
             "parsed_resumes": parsed_resumes,
             "ranked_candidates": ranked_candidates,
+            "batch_metadata": batch_metadata,
             "md_report": md_path.read_text(encoding="utf-8"),
             "json_report": json_path.read_text(encoding="utf-8"),
         }
@@ -154,6 +177,15 @@ def _render_results(results: dict) -> None:
         f"**Preferred Skills:** {pref_skills_str}  \n"
         f"**Minimum Experience:** {min_exp_str}"
     )
+
+    batch_meta = results.get("batch_metadata") or {}
+    if batch_meta.get("status") == "completed":
+        st.success(
+            f"Claude Message Batch `{batch_meta.get('batch_id')}` completed "
+            f"({batch_meta.get('requests_submitted', 0)} resume(s) using `{batch_meta.get('model')}`)."
+        )
+    elif batch_meta.get("enabled") and batch_meta.get("status") in {"error", "timeout", "skipped"}:
+        st.warning(batch_meta.get("reason", "Claude batch evaluation was skipped."))
 
     # Top-level KPI metrics
     total_count = len(ranked_candidates)
@@ -254,6 +286,21 @@ def _render_results(results: dict) -> None:
                 st.write(f"**All Matched Skills:** {_format_list(item['matched_skills'])}")
                 st.write(f"**Recommendation:** {item['recommendation']}")
 
+            ai_eval = item.get("ai_evaluation")
+            if ai_eval:
+                st.markdown("---")
+                st.markdown(f"**Claude AI Evaluation ({ai_eval.get('model', 'Claude')})**")
+                if ai_eval.get("summary"):
+                    st.write(ai_eval["summary"])
+                if ai_eval.get("strengths"):
+                    st.write(f"**AI Strengths:** {'; '.join(ai_eval['strengths'])}")
+                if ai_eval.get("gaps"):
+                    st.write(f"**AI Gaps:** {'; '.join(ai_eval['gaps'])}")
+                if ai_eval.get("interview_questions"):
+                    st.write("**Suggested Interview Questions:**")
+                    for q in ai_eval["interview_questions"]:
+                        st.write(f"- {q}")
+
 
 def main() -> None:
     """Render the Streamlit AI Resume Screening Dashboard."""
@@ -276,7 +323,8 @@ def main() -> None:
             "**Active Agents:**\n"
             "1. **Resume Parser** (`resume_parser.py`)\n"
             "2. **Ranking Agent** (`ranking_agent.py`)\n"
-            "3. **Report Agent** (`report_agent.py`)"
+            "3. **Claude Batch Agent** (`claude_batch_agent.py`)\n"
+            "4. **Report Agent** (`report_agent.py`)"
         )
 
         local_pdf_count = (
@@ -289,6 +337,27 @@ def main() -> None:
             value=False,
             help="Combine uploaded PDFs with existing files in the local resumes/ folder.",
         )
+
+        st.divider()
+        st.markdown("**Anthropic Claude Batch AI**")
+        env_key_present = bool(os.environ.get("ANTHROPIC_API_KEY", "").strip())
+        enable_claude = st.checkbox(
+            "Enable Claude Batch Evaluation",
+            value=env_key_present,
+            help="Uses Anthropic's Message Batches API to add AI summaries and interview questions.",
+        )
+        api_key_input = st.text_input(
+            "Anthropic API Key (optional if set in env)",
+            type="password",
+            help="Leave blank if ANTHROPIC_API_KEY is already set in your environment.",
+        )
+        claude_model = st.selectbox(
+            "Claude Model",
+            options=["claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-4-5", "claude-haiku-4-5"],
+            index=0,
+        )
+        if enable_claude and not is_claude_configured(api_key_input or None):
+            st.caption("Set `ANTHROPIC_API_KEY` or paste a key above to run batch AI review.")
 
         st.divider()
         st.markdown("**Quick Local Run**")
@@ -345,6 +414,9 @@ def main() -> None:
                     uploaded_files=uploaded_files or [],
                     jd_text=jd_text,
                     include_local_resumes=include_local,
+                    enable_claude_batch=enable_claude,
+                    anthropic_api_key=api_key_input.strip() or None,
+                    claude_model=claude_model,
                 )
 
     if "screening_results" in st.session_state:

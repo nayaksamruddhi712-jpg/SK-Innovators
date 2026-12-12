@@ -87,6 +87,9 @@ def print_console_report(job_desc: dict, ranked_candidates: list[dict]) -> None:
         print(f"  Matched Skills : {_format_list(item['matched_skills'])}")
         print(f"  Missing Fields : {_format_list(item['missing_fields'])}")
         print(f"  Recommendation : {item['recommendation']}")
+        ai_eval = item.get("ai_evaluation")
+        if ai_eval and ai_eval.get("summary"):
+            print(f"  AI Summary     : {ai_eval['summary']}")
         print(sub_separator)
 
 
@@ -137,9 +140,21 @@ def save_markdown_report(
                 f"- **Relevant Experience:** {item['relevant_years_experience']:.1f} year(s)",
                 f"- **Missing Fields:** {_format_list(item['missing_fields'])}",
                 f"- **Final Recommendation:** {item['recommendation']}",
-                "",
             ]
         )
+        ai_eval = item.get("ai_evaluation")
+        if ai_eval and ai_eval.get("summary"):
+            lines.append(f"- **AI Summary ({ai_eval.get('model', 'Claude')}):** {ai_eval['summary']}")
+            if ai_eval.get("strengths"):
+                lines.append(f"- **AI Strengths:** {'; '.join(ai_eval['strengths'])}")
+            if ai_eval.get("gaps"):
+                lines.append(f"- **AI Gaps:** {'; '.join(ai_eval['gaps'])}")
+            if ai_eval.get("interview_questions"):
+                lines.append(
+                    "- **Suggested Interview Questions:** "
+                    + " | ".join(ai_eval["interview_questions"])
+                )
+        lines.append("")
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text("\n".join(lines), encoding="utf-8")
@@ -147,7 +162,10 @@ def save_markdown_report(
 
 
 def save_json_report(
-    job_desc: dict, ranked_candidates: list[dict], output_path: Path
+    job_desc: dict,
+    ranked_candidates: list[dict],
+    output_path: Path,
+    batch_metadata: dict | None = None,
 ) -> Path:
     """Save the structured evaluation results as JSON."""
     payload = {
@@ -159,6 +177,8 @@ def save_json_report(
         "total_candidates": len(ranked_candidates),
         "candidates": ranked_candidates,
     }
+    if batch_metadata is not None:
+        payload["ai_batch"] = batch_metadata
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
@@ -169,6 +189,7 @@ def generate_report(
     job_desc: dict,
     ranked_candidates: list[dict],
     reports_dir: str | Path = "reports",
+    batch_metadata: dict | None = None,
 ) -> tuple[Path, Path]:
     """
     Display the report in the console and save both Markdown and JSON files
@@ -181,7 +202,10 @@ def generate_report(
         job_desc, ranked_candidates, reports_path / "evaluation_report.md"
     )
     json_path = save_json_report(
-        job_desc, ranked_candidates, reports_path / "evaluation_report.json"
+        job_desc,
+        ranked_candidates,
+        reports_path / "evaluation_report.json",
+        batch_metadata=batch_metadata,
     )
 
     print(f"\nReport saved to:\n  - {md_path}\n  - {json_path}")
